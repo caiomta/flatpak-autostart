@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+AUTOSTART_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/autostart"
+USER_EXPORTS="${XDG_DATA_HOME:-$HOME/.local/share}/flatpak/exports/share/applications"
+SYS_EXPORTS="/var/lib/flatpak/exports/share/applications"
+
+usage() {
+  cat << 'HELP'
+Usage: flatpak-autostart [OPTION] <app-id>
+
+Manage XDG autostart entries for user and system Flatpak applications.
+
+Options:
+  -r, --remove <app-id>   Remove the autostart entry for <app-id>
+  -l, --list              List currently enabled Flatpak autostart entries
+  -h, --help              Show this help message
+HELP
+}
+
+list_entries() {
+  mkdir -p "$AUTOSTART_DIR"
+  local found=0
+  for file in "$AUTOSTART_DIR"/*.desktop; do
+    [ -e "$file" ] || continue
+    if grep -qE '^Exec=.*flatpak run' "$file"; then
+      basename "$file" .desktop
+      found=1
+    fi
+  done
+  [ "$found" -eq 0 ] && echo "No Flatpak autostart entries found."
+}
+
+remove_entry() {
+  local app="$1"
+  local target="$AUTOSTART_DIR/${app}.desktop"
+  if [ -f "$target" ]; then
+    rm -f "$target"
+    echo "Removed autostart entry: $target"
+  else
+    echo "No autostart entry found for '$app'." >&2
+    exit 1
+  fi
+}
+
+enable_entry() {
+  local app="$1"
+  local src=""
+
+  if [ -f "$USER_EXPORTS/${app}.desktop" ]; then
+    src="$USER_EXPORTS/${app}.desktop"
+  elif [ -f "$SYS_EXPORTS/${app}.desktop" ]; then
+    src="$SYS_EXPORTS/${app}.desktop"
+  else
+    echo "Error: '${app}.desktop' not found in user or system Flatpak exports." >&2
+    exit 1
+  fi
+
+  mkdir -p "$AUTOSTART_DIR"
+  cp "$src" "$AUTOSTART_DIR/${app}.desktop"
+  echo "Enabled autostart: $src -> $AUTOSTART_DIR/${app}.desktop"
+}
+
+case "${1:-}" in
+  -h|--help|"")
+    usage
+    exit 0
+    ;;
+  -l|--list)
+    list_entries
+    exit 0
+    ;;
+  -r|--remove)
+    [ -z "${2:-}" ] && { echo "Error: Missing <app-id>." >&2; exit 1; }
+    remove_entry "$2"
+    ;;
+  *)
+    enable_entry "$1"
+    ;;
+esac
